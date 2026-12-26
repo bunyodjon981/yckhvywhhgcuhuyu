@@ -1,0 +1,146 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile, preferences, role, and unlocked Alder agent models.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID" },
+        "username": { "type": "string", "description": "Unique-style display handle chosen by user" },
+        "displayName": { "type": "string", "description": "User full name" },
+        "email": { "type": "string", "description": "Verified Google account email (PII)" },
+        "photoUrl": { "type": "string", "description": "Optional profile photo URL" },
+        "planLabel": { "type": "string", "enum": ["free", "pro", "enterprise"] },
+        "unlockedModels": { "type": "array", "description": "Bounded list (max 5) of unlocked model IDs" },
+        "role": { "type": "string", "enum": ["user", "admin"] },
+        "responseStyle": { "type": "string", "enum": ["NORMAL", "CONCISE", "EXPLANATORY", "FORMAL", "DEVELOPER"] },
+        "extendedThinking": { "type": "boolean" },
+        "notificationsEnabled": { "type": "boolean" },
+        "customInstructions": { "type": "string" },
+        "totalMessages": { "type": "integer" },
+        "accountActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Write with FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Write with FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "username", "displayName", "email", "planLabel", "unlockedModels", "role", "responseStyle", "extendedThinking", "notificationsEnabled", "customInstructions", "totalMessages", "accountActive", "createdAt", "updatedAt"]
+    },
+    "Project": {
+      "title": "Project",
+      "description": "User-scoped project with custom instructions.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "instructions": { "type": "string" },
+        "colorIndex": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "description", "instructions", "colorIndex", "createdAt", "updatedAt"]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "User-scoped chat conversation metadata.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "modelId": { "type": "string" },
+        "projectId": { "type": "string" },
+        "pinned": { "type": "boolean" },
+        "messageCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "modelId", "pinned", "messageCount", "createdAt", "updatedAt"]
+    },
+    "Message": {
+      "title": "Message",
+      "description": "Single chat turn inside a conversation.",
+      "type": "object",
+      "properties": {
+        "role": { "type": "string", "enum": ["user", "model"] },
+        "content": { "type": "string" },
+        "modelName": { "type": "string" },
+        "imagePath": { "type": "string" },
+        "feedback": { "type": "integer" },
+        "errorFlag": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["role", "content", "modelName", "feedback", "errorFlag", "createdAt"]
+    },
+    "UserNotification": {
+      "title": "UserNotification",
+      "description": "Targeted notification stored under a user account.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "body": { "type": "string" },
+        "kind": { "type": "string", "enum": ["welcome", "model_granted", "request_update", "system", "broadcast"] },
+        "readFlag": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "body", "kind", "readFlag", "createdAt"]
+    },
+    "ModelRequest": {
+      "title": "ModelRequest",
+      "description": "User request to unlock one of the 4 premium Alder agent models.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "userEmail": { "type": "string" },
+        "userDisplayName": { "type": "string" },
+        "modelId": { "type": "string", "enum": ["alder-pulse", "alder-sage", "alder-atlas", "alder-prime"] },
+        "modelName": { "type": "string" },
+        "note": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "adminReply": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "userEmail", "userDisplayName", "modelId", "modelName", "note", "status", "createdAt", "updatedAt"]
+    },
+    "Announcement": {
+      "title": "Announcement",
+      "description": "Global admin announcement delivered to all signed-in users.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "body": { "type": "string" },
+        "kind": { "type": "string", "enum": ["update", "promo", "info", "model"] },
+        "authorEmail": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "body", "kind", "authorEmail", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account profiles, settings, role, and model entitlements."
+    },
+    "/users/{userId}/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/Project" },
+      "description": "User-owned projects with custom system instructions."
+    },
+    "/users/{userId}/conversations/{conversationId}": {
+      "schema": { "$ref": "#/entities/Conversation" },
+      "description": "User-owned conversations."
+    },
+    "/users/{userId}/conversations/{conversationId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/Message" },
+      "description": "Messages belonging to a user conversation."
+    },
+    "/users/{userId}/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/UserNotification" },
+      "description": "Personal notifications and model-grant alerts for a user."
+    },
+    "/modelRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/ModelRequest" },
+      "description": "Requests from users to unlock premium Alder models."
+    },
+    "/announcements/{announcementId}": {
+      "schema": { "$ref": "#/entities/Announcement" },
+      "description": "Admin-broadcast announcements readable by signed-in users."
+    }
+  }
+}

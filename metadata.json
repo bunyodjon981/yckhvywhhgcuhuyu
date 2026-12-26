@@ -1,0 +1,6 @@
+{
+  "name": "Alder agent",
+  "description": "Alder agent — 5 ta maxsus model, bulutli sinxronizatsiya, bildirishnomalar va boshqaruv paneliga ega zamonaviy AI suhbat ilovasi.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

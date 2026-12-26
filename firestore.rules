@@ -1,0 +1,301 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Core Helper Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isBootstrappedAdminEmail() {
+      return isSignedIn() &&
+        request.auth.token.email_verified == true &&
+        request.auth.token.email.lower() in [
+          'bunyodjonumaraliyev7@gmail.com',
+          'bunyodjon888umaraliyev@gmail.com'
+        ];
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdminEmail() ||
+        (isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // --- Entity Validation Helpers ---
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.username is string && data.username.size() >= 2 && data.username.size() <= 40 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
+        (!('photoUrl' in data) || data.photoUrl == null || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+        data.planLabel in ['free', 'pro', 'enterprise'] &&
+        data.unlockedModels is list && data.unlockedModels.size() >= 1 && data.unlockedModels.size() <= 6 &&
+        data.unlockedModels[0] is string &&
+        data.unlockedModels.hasOnly(['alder-spark', 'alder-pulse', 'alder-sage', 'alder-atlas', 'alder-prime', 'alder-ultra']) &&
+        (!('modelExpiries' in data) || data.modelExpiries is map) &&
+        (!('dailyImageCount' in data) || (data.dailyImageCount is int && data.dailyImageCount >= 0 && data.dailyImageCount <= 100000)) &&
+        (!('dailyImageResetKey' in data) || (data.dailyImageResetKey is string && data.dailyImageResetKey.size() <= 20)) &&
+        data.role in ['user', 'admin'] &&
+        data.responseStyle in ['NORMAL', 'CONCISE', 'EXPLANATORY', 'FORMAL', 'DEVELOPER'] &&
+        data.extendedThinking is bool &&
+        data.notificationsEnabled is bool &&
+        data.customInstructions is string && data.customInstructions.size() <= 2000 &&
+        data.totalMessages is int && data.totalMessages >= 0 &&
+        data.accountActive is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidProject(data) {
+      return data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        data.description is string && data.description.size() <= 300 &&
+        data.instructions is string && data.instructions.size() <= 3000 &&
+        data.colorIndex is int && data.colorIndex >= 0 && data.colorIndex <= 10 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidConversation(data) {
+      return data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.modelId is string && data.modelId.size() >= 1 && data.modelId.size() <= 40 &&
+        (!('projectId' in data) || data.projectId == null || (data.projectId is string && data.projectId.size() <= 128)) &&
+        data.pinned is bool &&
+        data.messageCount is int && data.messageCount >= 0 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMessage(data) {
+      return data.role in ['user', 'model'] &&
+        data.content is string && data.content.size() <= 100000 &&
+        data.modelName is string && data.modelName.size() <= 60 &&
+        (!('imagePath' in data) || data.imagePath == null || (data.imagePath is string && data.imagePath.size() <= 300)) &&
+        data.feedback is int && data.feedback >= -1 && data.feedback <= 1 &&
+        data.errorFlag is bool &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidNotification(data) {
+      return data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.body is string && data.body.size() >= 1 && data.body.size() <= 1000 &&
+        data.kind in ['welcome', 'model_granted', 'request_update', 'system', 'broadcast'] &&
+        data.readFlag is bool &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidModelRequest(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.userEmail is string && data.userEmail.size() >= 3 && data.userEmail.size() <= 120 &&
+        data.userDisplayName is string && data.userDisplayName.size() >= 1 && data.userDisplayName.size() <= 80 &&
+        data.modelId in ['alder-pulse', 'alder-sage', 'alder-atlas', 'alder-prime', 'alder-ultra'] &&
+        data.modelName is string && data.modelName.size() >= 1 && data.modelName.size() <= 60 &&
+        data.note is string && data.note.size() <= 500 &&
+        (!('durationDays' in data) || (data.durationDays is int && data.durationDays in [0, 30, 60, 90])) &&
+        data.status in ['pending', 'approved', 'rejected'] &&
+        (!('adminReply' in data) || data.adminReply == null || (data.adminReply is string && data.adminReply.size() <= 500)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidModelPricing(data) {
+      return data.modelId in ['alder-spark', 'alder-pulse', 'alder-sage', 'alder-atlas', 'alder-prime', 'alder-ultra'] &&
+        data.price30Days is int && data.price30Days >= 0 && data.price30Days <= 50000000 &&
+        data.price60Days is int && data.price60Days >= 0 && data.price60Days <= 100000000 &&
+        data.price90Days is int && data.price90Days >= 0 && data.price90Days <= 150000000 &&
+        data.telegramHandle is string && data.telegramHandle.size() >= 2 && data.telegramHandle.size() <= 60 &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAnnouncement(data) {
+      return data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.body is string && data.body.size() >= 1 && data.body.size() <= 1000 &&
+        data.kind in ['update', 'promo', 'info', 'model'] &&
+        data.authorEmail is string && data.authorEmail.size() >= 3 && data.authorEmail.size() <= 120 &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    // --- Admin Registry ---
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if isValidId(adminUid) && isAdmin();
+    }
+
+    // --- Global Model Pricing (All signed-in users read; Admin only writes) ---
+    match /modelPricing/{modelId} {
+      allow get: if isValidId(modelId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create, update: if isValidId(modelId) && isAdmin() &&
+        incoming().modelId == modelId &&
+        incoming().keys().hasAll(['modelId', 'price30Days', 'price60Days', 'price90Days', 'telegramHandle', 'updatedAt']) &&
+        incoming().keys().hasOnly(['modelId', 'price30Days', 'price60Days', 'price90Days', 'telegramHandle', 'updatedAt']) &&
+        isValidModelPricing(incoming());
+      allow delete: if isValidId(modelId) && isAdmin();
+    }
+
+    // --- Users (PII Protected) ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isValidId(userId) &&
+        isOwner(userId) &&
+        incoming().userId == request.auth.uid &&
+        incoming().keys().hasAll(['userId', 'username', 'displayName', 'email', 'planLabel', 'unlockedModels', 'role', 'responseStyle', 'extendedThinking', 'notificationsEnabled', 'customInstructions', 'totalMessages', 'accountActive', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'username', 'displayName', 'email', 'photoUrl', 'planLabel', 'unlockedModels', 'modelExpiries', 'dailyImageCount', 'dailyImageResetKey', 'role', 'responseStyle', 'extendedThinking', 'notificationsEnabled', 'customInstructions', 'totalMessages', 'accountActive', 'createdAt', 'updatedAt']) &&
+        isValidUserProfile(incoming()) &&
+        incoming().accountActive == true &&
+        incoming().totalMessages == 0 &&
+        (
+          (isBootstrappedAdminEmail() && incoming().role == 'admin') ||
+          (incoming().role == 'user' && incoming().planLabel == 'free' && incoming().unlockedModels.hasOnly(['alder-spark']))
+        );
+
+      allow update: if isValidId(userId) &&
+        isSignedIn() &&
+        isValidUserProfile(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['planLabel', 'unlockedModels', 'modelExpiries', 'dailyImageCount', 'dailyImageResetKey', 'role', 'accountActive', 'updatedAt'])
+          ) ||
+          (
+            isOwner(userId) &&
+            incoming().role == existing().role &&
+            incoming().planLabel == existing().planLabel &&
+            incoming().unlockedModels == existing().unlockedModels &&
+            incoming().accountActive == existing().accountActive &&
+            (!incoming().diff(existing()).affectedKeys().hasAny(['modelExpiries'])) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['username', 'displayName', 'photoUrl', 'responseStyle', 'extendedThinking', 'notificationsEnabled', 'customInstructions', 'totalMessages', 'dailyImageCount', 'dailyImageResetKey', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isValidId(userId) && isAdmin();
+
+      // --- User Projects ---
+      match /projects/{projectId} {
+        allow get: if isValidId(userId) && isValidId(projectId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isValidId(userId) && isValidId(projectId) && isOwner(userId) &&
+          incoming().keys().hasAll(['name', 'description', 'instructions', 'colorIndex', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['name', 'description', 'instructions', 'colorIndex', 'createdAt', 'updatedAt']) &&
+          isValidProject(incoming());
+        allow update: if isValidId(userId) && isValidId(projectId) && isOwner(userId) &&
+          isValidProject(incoming()) &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'instructions', 'colorIndex', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(projectId) && isOwner(userId);
+      }
+
+      // --- User Conversations ---
+      match /conversations/{conversationId} {
+        allow get: if isValidId(userId) && isValidId(conversationId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isValidId(userId) && isValidId(conversationId) && isOwner(userId) &&
+          incoming().keys().hasAll(['title', 'modelId', 'pinned', 'messageCount', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['title', 'modelId', 'projectId', 'pinned', 'messageCount', 'createdAt', 'updatedAt']) &&
+          isValidConversation(incoming());
+        allow update: if isValidId(userId) && isValidId(conversationId) && isOwner(userId) &&
+          isValidConversation(incoming()) &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'modelId', 'pinned', 'messageCount', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(conversationId) && isOwner(userId);
+
+        // --- Messages Subcollection ---
+        match /messages/{messageId} {
+          allow get: if isValidId(userId) && isValidId(conversationId) && isValidId(messageId) && (isOwner(userId) || isAdmin());
+          allow list: if isOwner(userId) || isAdmin();
+          allow create: if isValidId(userId) && isValidId(conversationId) && isValidId(messageId) && isOwner(userId) &&
+            incoming().keys().hasAll(['role', 'content', 'modelName', 'feedback', 'errorFlag', 'createdAt']) &&
+            incoming().keys().hasOnly(['role', 'content', 'modelName', 'imagePath', 'feedback', 'errorFlag', 'createdAt']) &&
+            isValidMessage(incoming());
+          allow update: if isValidId(userId) && isValidId(conversationId) && isValidId(messageId) && isOwner(userId) &&
+            isValidMessage(incoming()) &&
+            incoming().createdAt == existing().createdAt &&
+            incoming().role == existing().role &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['content', 'feedback', 'errorFlag', 'modelName']);
+          allow delete: if isValidId(userId) && isValidId(conversationId) && isValidId(messageId) && isOwner(userId);
+        }
+      }
+
+      // --- User Notifications ---
+      match /notifications/{notificationId} {
+        allow get: if isValidId(userId) && isValidId(notificationId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isValidId(userId) && isValidId(notificationId) &&
+          incoming().keys().hasAll(['title', 'body', 'kind', 'readFlag', 'createdAt']) &&
+          incoming().keys().hasOnly(['title', 'body', 'kind', 'readFlag', 'createdAt']) &&
+          isValidNotification(incoming()) &&
+          (isAdmin() || (isOwner(userId) && incoming().kind == 'welcome'));
+        allow update: if isValidId(userId) && isValidId(notificationId) &&
+          isValidNotification(incoming()) &&
+          incoming().createdAt == existing().createdAt &&
+          (isAdmin() || (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['readFlag'])));
+        allow delete: if isValidId(userId) && isValidId(notificationId) && (isOwner(userId) || isAdmin());
+      }
+    }
+
+    // --- Premium Model Unlock Requests ---
+    match /modelRequests/{requestId} {
+      allow get: if isValidId(requestId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow create: if isValidId(requestId) && isSignedIn() &&
+        incoming().userId == request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().keys().hasAll(['userId', 'userEmail', 'userDisplayName', 'modelId', 'modelName', 'note', 'status', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'userEmail', 'userDisplayName', 'modelId', 'modelName', 'note', 'durationDays', 'status', 'adminReply', 'createdAt', 'updatedAt']) &&
+        isValidModelRequest(incoming());
+      allow update: if isValidId(requestId) && isSignedIn() &&
+        isValidModelRequest(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().modelId == existing().modelId &&
+        incoming().createdAt == existing().createdAt &&
+        isAdmin() &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminReply', 'durationDays', 'updatedAt']);
+      allow delete: if isValidId(requestId) && isAdmin();
+    }
+
+    // --- Global Announcements / Broadcasts ---
+    match /announcements/{announcementId} {
+      allow get: if isValidId(announcementId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isValidId(announcementId) && isAdmin() &&
+        incoming().keys().hasAll(['title', 'body', 'kind', 'authorEmail', 'createdAt']) &&
+        incoming().keys().hasOnly(['title', 'body', 'kind', 'authorEmail', 'createdAt']) &&
+        isValidAnnouncement(incoming());
+      allow update: if isValidId(announcementId) && isAdmin() &&
+        isValidAnnouncement(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'body', 'kind']);
+      allow delete: if isValidId(announcementId) && isAdmin();
+    }
+  }
+}
